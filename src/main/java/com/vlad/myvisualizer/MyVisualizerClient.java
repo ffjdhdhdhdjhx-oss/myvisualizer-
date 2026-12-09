@@ -5,7 +5,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class MyVisualizerClient implements ClientModInitializer {
@@ -16,7 +16,7 @@ public class MyVisualizerClient implements ClientModInitializer {
         // HUD: watermark + активный визуал
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.MISC_OVERLAYS,
-                ResourceLocation.fromNamespaceAndPath("myvisualizer", "hud"),
+                Identifier.fromNamespaceAndPath("myvisualizer", "hud"),
                 (graphics, tickCounter) -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc.options.hideGui) return;
