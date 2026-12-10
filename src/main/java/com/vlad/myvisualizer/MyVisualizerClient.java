@@ -13,6 +13,8 @@ public class MyVisualizerClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        Settings.load();
+
         // HUD: watermark + активный визуал
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.MISC_OVERLAYS,

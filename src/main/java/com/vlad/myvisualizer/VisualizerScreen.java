@@ -3,37 +3,52 @@ package com.vlad.myvisualizer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Меню как на скриншоте: фиолетовое окно, боковая панель, блоки
- * "Визуал", "Эффекты", "Дополнительно".
- * Клики обрабатываются через опрос GLFW прямо в render(), чтобы не зависеть
- * от сигнатур mouseClicked между версиями.
+ * ClickGUI как на референсе: красное окно с боковой панелью и карточками.
+ * Фон окна (рамка, баннер с артом, заголовки карточек) - картинка, вырезанная из скриншота;
+ * переключатели, ползунки и списки рисуются кодом поверх неё.
+ * Все координаты внутри окна - в пикселях картинки (900x610), окно масштабируется целиком.
+ * Клики обрабатываются опросом GLFW, как раньше.
  */
 public class VisualizerScreen extends Screen {
-    private static final int W = 420, H = 280;
+    private static final int PW = 900, PH = 610;
+    private static final float BASE_W = 300f; // ширина окна в единицах GUI (чуть меньше оригинала)
 
-    // цвета
-    private static final int BG = 0xF2140C26;
-    private static final int PANEL = 0xCC1E1238;
-    private static final int BORDER = 0xFF7C3AED;
-    private static final int ACCENT = 0xFF7B4DF0;
-    private static final int TEXT = 0xFFEDE6FF;
-    private static final int MUTED = 0xFF9B8CC4;
+    private static final Identifier HOME = Identifier.fromNamespaceAndPath("myvisualizer", "textures/gui/plate_home.png");
+    private static final Identifier SHELL = Identifier.fromNamespaceAndPath("myvisualizer", "textures/gui/plate_shell.png");
+    private static final Identifier ICONS = Identifier.fromNamespaceAndPath("myvisualizer", "textures/gui/icons.png");
 
-    private static final String[] TABS = {"Главное", "Визуалы", "Настройки", "О программе"};
+    private static final String[] TABS = {"Главное", "Визуалы", "Настройки", "HUD", "О программе"};
+    private static final int[] TAB_Y = {152, 215, 272, 329, 385}; // центры пунктов (px оригинала)
+    private static final String[] MODES = {"Выкл", "Ring", "Pulse", "Bars"};
+
+    private static final int TEXT = 0xFFE9DEE0;
+    private static final int MUTED = 0xFFB8AEB0;
+    private static final int RED = 0xFFFF4F58;
 
     private int tab = 0;
     private boolean dropdownOpen = false;
     private boolean prevDown = false;
-    private boolean dragging = false;
-    private int dragSlider = -1; // 0 = FOV, 1 = прозрачность
-    private int wx, wy;
+    private boolean clicked = false;
+    private boolean down = false;
+    private int dragSlider = -1;
+    private int lx, ly; // курсор в координатах картинки
 
     public VisualizerScreen() {
         super(Component.literal("my visualizer"));
+        Minecraft mc = Minecraft.getInstance();
+        Settings.fov = mc.options.fov().get();
+        int lim = mc.options.framerateLimit().get();
+        int best = 0;
+        for (int i = 0; i < Settings.FPS_VALUES.length; i++) {
+            if (Math.abs(Settings.FPS_VALUES[i] - lim) < Math.abs(Settings.FPS_VALUES[best] - lim)) best = i;
+        }
+        Settings.fpsIndex = best;
     }
 
     @Override
@@ -41,228 +56,385 @@ public class VisualizerScreen extends Screen {
         return false;
     }
 
-    private static boolean in(int mx, int my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+    @Override
+    public void onClose() {
+        Settings.save();
+        super.onClose();
     }
+
+    // ----- перевод координат оригинального скриншота в координаты картинки -----
+
+    private static int hx(double px) { return (int) Math.round((px - 12) * 0.9815); }
+    private static int hy(double py) { return (int) Math.round((py - 11) * 0.9807); }
+
+    private boolean in(int x, int y, int w, int h) {
+        return lx >= x && lx < x + w && ly >= y && ly < y + h;
+    }
+
+    // ----- главный рендер -----
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float delta) {
         Minecraft mc = Minecraft.getInstance();
-        wx = (this.width - W) / 2;
-        wy = (this.height - H) / 2;
 
-        boolean down = GLFW.glfwGetMouseButton(mc.getWindow().handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
-        boolean clicked = down && !prevDown;
+        float sc = Math.min(1f, Math.min((this.width - 8) / BASE_W, (this.height - 8) / (BASE_W * PH / PW)));
+        float s = BASE_W / PW * sc;
+        float ox = (this.width - PW * s) / 2f;
+        float oy = (this.height - PH * s) / 2f;
+
+        double gs = mc.getWindow().getGuiScale();
+        double fmx = mc.mouseHandler.xpos() / gs;
+        double fmy = mc.mouseHandler.ypos() / gs;
+        lx = (int) Math.floor((fmx - ox) / s);
+        ly = (int) Math.floor((fmy - oy) / s);
+
+        down = GLFW.glfwGetMouseButton(mc.getWindow().handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        clicked = down && !prevDown;
         boolean released = !down && prevDown;
         prevDown = down;
-        if (released) { dragging = false; dragSlider = -1; }
+        if (released) dragSlider = -1;
 
-        g.fill(0, 0, this.width, this.height, 0x66000000); // затемнение
+        g.fill(0, 0, this.width, this.height, 0x77000000); // затемнение мира
 
-        // окно
-        g.fill(wx - 1, wy - 1, wx + W + 1, wy + H + 1, BORDER);
-        g.fill(wx, wy, wx + W, wy + H, BG);
+        boolean closeRequested = false;
 
-        // шапка
-        drawLogo(g, wx + 14, wy + 12);
-        g.drawString(font, "my visualizer", wx + 40, wy + 12, TEXT, true);
-        g.drawString(font, "premium edition", wx + 40, wy + 24, MUTED, false);
+        g.pose().pushMatrix();
+        g.pose().translate(ox, oy);
+        g.pose().scale(s, s);
+
+        g.blit(RenderPipelines.GUI_TEXTURED, tab == 0 ? HOME : SHELL, 0, 0, 0f, 0f, PW, PH, PW, PH, PW, PH);
 
         // кнопки свернуть / закрыть
-        int bx = wx + W - 54, by = wy + 10;
-        boolean hMin = in(mx, my, bx, by, 18, 18);
-        boolean hClose = in(mx, my, bx + 24, by, 18, 18);
-        g.fill(bx, by, bx + 18, by + 18, hMin ? 0xFF3A2670 : PANEL);
-        g.fill(bx + 5, by + 9, bx + 13, by + 10, TEXT);
-        g.fill(bx + 24, by, bx + 42, by + 18, hClose ? 0xFF7A2B5A : PANEL);
-        g.drawString(font, "x", bx + 24 + 6, by + 5, TEXT, false);
-        if (clicked && (hMin || hClose)) { onClose(); return; }
+        int b1x = hx(817), b1w = hx(861) - hx(817), b2x = hx(872), b2w = hx(915) - hx(872);
+        int bby = hy(36), bbh = hy(72) - hy(36);
+        boolean hMin = in(b1x, bby, b1w, bbh), hClose = in(b2x, bby, b2w, bbh);
+        if (hMin) g.fill(b1x, bby, b1x + b1w, bby + bbh, 0x44FF2030);
+        if (hClose) g.fill(b2x, bby, b2x + b2w, bby + bbh, 0x44FF2030);
+        if (clicked && (hMin || hClose)) closeRequested = true;
 
-        // боковая панель
-        int sx = wx + 10, sy = wy + 46, sw = 120;
-        g.fill(sx, sy, sx + sw, wy + H - 10, PANEL);
-        for (int i = 0; i < TABS.length; i++) {
-            int ty = sy + 8 + i * 30;
-            boolean sel = tab == i;
-            boolean hov = in(mx, my, sx + 6, ty, sw - 12, 24);
-            if (sel) g.fill(sx + 6, ty, sx + sw - 6, ty + 24, ACCENT);
-            else if (hov) g.fill(sx + 6, ty, sx + sw - 6, ty + 24, 0x553A2670);
-            g.drawString(font, TABS[i], sx + 16, ty + 8, sel ? 0xFFFFFFFF : MUTED, false);
-            if (clicked && hov) { tab = i; dropdownOpen = false; }
+        // открытый список перехватывает клик
+        if (dropdownOpen && clicked) {
+            int hit = -1;
+            for (int i = 0; i < MODES.length; i++) {
+                if (in(listX(), listY() + i * 32, listW(), 32)) hit = i;
+            }
+            if (hit >= 0) {
+                Settings.appliedVisual = hit - 1;
+                if (hit > 0) Settings.selectedVisual = hit - 1;
+            }
+            dropdownOpen = false;
+            clicked = false;
         }
 
-        int cx = sx + sw + 10;          // область контента
-        int cw = wx + W - 10 - cx;
+        sidebar(g);
 
         switch (tab) {
-            case 0 -> mainTab(g, mx, my, clicked, down, cx, sy, cw);
-            case 1 -> visualsTab(g, mx, my, clicked, cx, sy, cw);
-            case 2 -> settingsTab(g, cx, sy, cw);
-            default -> aboutTab(g, cx, sy, cw);
+            case 0 -> homeTab(g);
+            case 1 -> visualsTab(g);
+            case 2 -> settingsTab(g);
+            case 3 -> hudTab(g);
+            default -> aboutTab(g);
         }
+
+        if (dropdownOpen && tab == 0) drawModeList(g);
+
+        g.pose().popMatrix();
+
+        if (closeRequested) onClose();
     }
 
-    // ----- вкладки -----
+    // ----- боковая панель -----
 
-    private void mainTab(GuiGraphics g, int mx, int my, boolean clicked, boolean down, int cx, int cy, int cw) {
-        // блок "Визуал"
-        int bh = 104;
-        g.fill(cx, cy, cx + cw, cy + bh, PANEL);
-        g.drawString(font, "Визуал", cx + 10, cy + 8, TEXT, false);
-
-        // превью
-        int px = cx + 10, py = cy + 24, ps = 62;
-        g.fill(px, py, px + ps, py + ps, 0xFF0B0716);
-        int pcx = px + ps / 2, pcy = py + ps / 2;
-        double t = (System.currentTimeMillis() % 100000L) / 1000.0;
-        double r = 16 + (Settings.pulse ? Math.sin(t * 3) * 2 : 0);
-        for (int i = 0; i < 60; i++) {
-            double a = i * Math.PI * 2 / 60;
-            int x = (int) Math.round(pcx + Math.cos(a) * r);
-            int y = (int) Math.round(pcy + Math.sin(a) * r);
-            g.fill(x, y, x + 1, y + 1, 0xFFB794FF);
-        }
-
-        // выпадающий список
-        int dx = px + ps + 10, dy = py, dw = cx + cw - 10 - dx, dh = 20;
-        boolean hDrop = in(mx, my, dx, dy, dw, dh);
-        g.fill(dx, dy, dx + dw, dy + dh, hDrop ? 0xFF2A1A52 : 0xFF22143F);
-        g.drawString(font, Settings.VISUALS[Settings.selectedVisual], dx + 8, dy + 6, TEXT, false);
-        g.drawString(font, dropdownOpen ? "^" : "v", dx + dw - 12, dy + 6, MUTED, false);
-        if (clicked && hDrop) dropdownOpen = !dropdownOpen;
-
-        g.drawString(font, Settings.VISUAL_DESC[Settings.selectedVisual], dx, dy + 28, MUTED, false);
-
-        // кнопка "Применить"
-        int ax = dx + dw - 90, ay = py + ps - 22, aw = 90, ah = 22;
-        boolean hApply = in(mx, my, ax, ay, aw, ah);
-        boolean applied = Settings.appliedVisual == Settings.selectedVisual;
-        g.fill(ax, ay, ax + aw, ay + ah, hApply ? 0xFF8F66FF : ACCENT);
-        g.drawString(font, applied ? "Применено" : "Применить", ax + 14, ay + 7, 0xFFFFFFFF, false);
-        if (clicked && hApply && !dropdownOpen) {
-            Settings.appliedVisual = applied ? -1 : Settings.selectedVisual;
-        }
-
-        // блок "Эффекты"
-        int ey = cy + bh + 8, eh = H - 46 - bh - 8 - 10;
-        int ew = cw / 2 - 4;
-        g.fill(cx, ey, cx + ew, ey + eh, PANEL);
-        g.drawString(font, "Эффекты", cx + 10, ey + 8, TEXT, false);
-        Settings.glints = toggle(g, mx, my, clicked, cx + 10, ey + 28, ew - 20, "Блики", Settings.glints);
-        Settings.particles = toggle(g, mx, my, clicked, cx + 10, ey + 50, ew - 20, "Частицы", Settings.particles);
-        Settings.pulse = toggle(g, mx, my, clicked, cx + 10, ey + 72, ew - 20, "Пульсация", Settings.pulse);
-
-        // блок "Дополнительно"
-        int ax2 = cx + ew + 8, aw2 = cw - ew - 8;
-        g.fill(ax2, ey, ax2 + aw2, ey + eh, PANEL);
-        g.drawString(font, "Дополнительно", ax2 + 10, ey + 8, TEXT, false);
-
-        int sliderX = ax2 + 10, sliderW = aw2 - 20;
-        // FOV
-        g.drawString(font, "FOV (обзор)", sliderX, ey + 26, MUTED, false);
-        Settings.fov = slider(g, mx, clicked, down, 0, sliderX, ey + 38, sliderW, 30, 110, Settings.fov, "");
-        // Прозрачность
-        g.drawString(font, "Прозрачность", sliderX, ey + 54, MUTED, false);
-        Settings.opacity = slider(g, mx, clicked, down, 1, sliderX, ey + 66, sliderW, 10, 100, Settings.opacity, "%");
-        // FPS
-        g.drawString(font, "FPS лимит", sliderX, ey + 86, MUTED, false);
-        int fx = sliderX + 62, fw = sliderW - 62;
-        boolean hFps = in(mx, my, fx, ey + 80, fw, 18);
-        g.fill(fx, ey + 80, fx + fw, ey + 98, hFps ? 0xFF2A1A52 : 0xFF22143F);
-        g.drawString(font, Settings.FPS_NAMES[Settings.fpsIndex], fx + 5, ey + 85, TEXT, false);
-        if (clicked && hFps && !dropdownOpen) {
-            Settings.fpsIndex = (Settings.fpsIndex + 1) % Settings.FPS_VALUES.length;
-        }
-
-        // применяем FOV и FPS к игре
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.options.fov().get() != Settings.fov) mc.options.fov().set(Settings.fov);
-        int fpsVal = Settings.FPS_VALUES[Settings.fpsIndex];
-        if (mc.options.framerateLimit().get() != fpsVal) mc.options.framerateLimit().set(fpsVal);
-
-        // раскрытый список рисуем поверх всего
-        if (dropdownOpen) {
-            int ly = dy + dh + 2;
-            for (int i = 0; i < Settings.VISUALS.length; i++) {
-                int iy = ly + i * 20;
-                boolean hov = in(mx, my, dx, iy, dw, 20);
-                g.fill(dx, iy, dx + dw, iy + 20, hov ? 0xFF3A2670 : 0xFF2A1A52);
-                g.drawString(font, Settings.VISUALS[i], dx + 8, iy + 6, TEXT, false);
-                if (clicked && hov) { Settings.selectedVisual = i; dropdownOpen = false; }
+    private void sidebar(GuiGraphics g) {
+        for (int i = 0; i < TABS.length; i++) {
+            int cy = hy(TAB_Y[i]);
+            int ix = hx(42), iw = hx(234) - hx(42), ih = 52, iy = cy - 26;
+            boolean sel = tab == i;
+            boolean hov = in(ix, iy, iw, ih);
+            if (sel) {
+                rrect(g, ix, iy, iw, ih, 10, 0xFFC81F2D);
+                rrect(g, ix + 2, iy + 2, iw - 4, ih - 4, 9, 0xFF3A0A10);
+                rrect(g, ix + 2, iy + 2, iw / 2, ih - 4, 9, 0xFF4A0D14);
+                g.fill(ix + 2, iy + ih - 6, ix + iw - 2, iy + ih - 3, 0x33FF3040);
+            } else if (hov) {
+                rrect(g, ix, iy, iw, ih, 10, 0x66301015);
+            }
+            int color = sel ? 0xFFFF4A55 : (hov ? 0xFFE0D0D2 : 0xFFB4A7AA);
+            g.blit(RenderPipelines.GUI_TEXTURED, ICONS, hx(54), cy - 19, 0f, i * 76f, 37, 37, 76, 76, 76, 380, color);
+            text(g, TABS[i], hx(115), cy, 1.8f, sel ? 0xFFF6EAEC : (hov ? 0xFFE0D6D8 : MUTED));
+            if (clicked && hov) {
+                tab = i;
+                dropdownOpen = false;
+                clicked = false;
             }
         }
     }
 
-    private void visualsTab(GuiGraphics g, int mx, int my, boolean clicked, int cx, int cy, int cw) {
-        g.fill(cx, cy, cx + cw, cy + 120, PANEL);
-        g.drawString(font, "Доступные визуалы", cx + 10, cy + 8, TEXT, false);
+    // ----- вкладка "Главное" -----
+
+    private void homeTab(GuiGraphics g) {
+        // ESP
+        int[] espY = {263, 297, 331, 365, 399};
+        for (int i = 0; i < espY.length; i++) {
+            Settings.esp[i] = tglP(g, 487, espY[i], Settings.esp[i]);
+        }
+
+        // Настройки отображения
+        String mode = Settings.appliedVisual < 0 ? MODES[0] : Settings.VISUALS[Settings.appliedVisual];
+        int dx = hx(717), dw = hx(895) - hx(717), dy = hy(266) - 17;
+        if (dropdown(g, dx, dy, dw, mode, dropdownOpen) && clicked) {
+            dropdownOpen = !dropdownOpen;
+            clicked = false;
+        }
+        Settings.range = slider(g, 0, 311, 50, 500, Settings.range, "");
+        Settings.opacity = slider(g, 1, 348, 10, 100, Settings.opacity, "%");
+        themeDots(g, hx(757), hx(806), hx(856), hy(389), true);
+
+        // Эффекты
+        Settings.glints = tglP(g, 489, 501, Settings.glints);
+        Settings.particles = tglP(g, 489, 534, Settings.particles);
+        Settings.pulse = tglP(g, 489, 565, Settings.pulse);
+        Settings.glow = tglP(g, 489, 598, Settings.glow);
+
+        // Дополнительно
+        int oldFov = Settings.fov;
+        Settings.fov = slider(g, 2, 499, 30, 110, Settings.fov, "");
+        if (Settings.fov != oldFov) Minecraft.getInstance().options.fov().set(Settings.fov);
+
+        String fps = Settings.FPS_NAMES[Settings.fpsIndex];
+        int fy = hy(538) - 17;
+        if (dropdown(g, dx, fy, dw, fps, false) && clicked) {
+            Settings.fpsIndex = (Settings.fpsIndex + 1) % Settings.FPS_VALUES.length;
+            Minecraft.getInstance().options.framerateLimit().set(Settings.FPS_VALUES[Settings.fpsIndex]);
+            clicked = false;
+        }
+        Settings.autoStart = tglP(g, 847, 578, Settings.autoStart);
+    }
+
+    private int listX() { return hx(717); }
+    private int listW() { return hx(895) - hx(717); }
+    private int listY() { return hy(266) - 17 + 34 + 4; }
+
+    private void drawModeList(GuiGraphics g) {
+        int x = listX(), y = listY(), w = listW();
+        int h = MODES.length * 32;
+        rrect(g, x - 2, y - 2, w + 4, h + 4, 8, 0xFFB5182A);
+        rrect(g, x, y, w, h, 7, 0xFF120708);
+        int cur = Settings.appliedVisual + 1;
+        for (int i = 0; i < MODES.length; i++) {
+            int iy = y + i * 32;
+            boolean hov = in(x, iy, w, 32);
+            if (hov) g.fill(x + 3, iy + 1, x + w - 3, iy + 31, 0xFF3A0F15);
+            text(g, MODES[i], x + 14, iy + 16, 1.8f, i == cur ? RED : TEXT);
+        }
+    }
+
+    // ----- вкладка "Визуалы" -----
+
+    private void visualsTab(GuiGraphics g) {
+        int x = hx(258), y = hy(100), w = hx(912) - x;
+        int rowH = 84;
+        card(g, x, y, w, 70 + Settings.VISUALS.length * rowH + 10, "Доступные визуалы");
         for (int i = 0; i < Settings.VISUALS.length; i++) {
-            int iy = cy + 28 + i * 28;
-            boolean sel = Settings.appliedVisual == i;
-            boolean hov = in(mx, my, cx + 10, iy, cw - 20, 22);
-            g.fill(cx + 10, iy, cx + cw - 10, iy + 22, sel ? ACCENT : (hov ? 0xFF2A1A52 : 0xFF22143F));
-            g.drawString(font, Settings.VISUALS[i] + (sel ? "  (активен)" : ""), cx + 18, iy + 7, TEXT, false);
+            int ry = y + 66 + i * rowH;
+            int rx = x + 16, rw = w - 32, rh = rowH - 10;
+            boolean on = Settings.appliedVisual == i;
+            boolean hov = in(rx, ry, rw, rh);
+            rrect(g, rx, ry, rw, rh, 10, on ? 0xFFC81F2D : (hov ? 0xFF4A141A : 0xFF2A0C10));
+            rrect(g, rx + 2, ry + 2, rw - 4, rh - 4, 9, on ? 0xFF2A0910 : 0xFF110708);
+            text(g, Settings.VISUALS[i], rx + 22, ry + 26, 2.2f, TEXT);
+            text(g, Settings.VISUAL_DESC[i], rx + 22, ry + 52, 1.6f, MUTED);
+            int bw = 150, bh = 36, bx = rx + rw - bw - 18, by = ry + (rh - bh) / 2;
+            rrect(g, bx, by, bw, bh, 12, on ? 0xFFE2303F : 0xFF5A1018);
+            rrect(g, bx + 2, by + 2, bw - 4, bh - 4, 10, on ? 0xFFB5182A : 0xFF1A0709);
+            String label = on ? "Выключить" : "Включить";
+            int lw = Math.round(font.width(label) * 1.7f);
+            text(g, label, bx + (bw - lw) / 2, by + bh / 2, 1.7f, 0xFFF6EAEC);
             if (clicked && hov) {
                 Settings.selectedVisual = i;
-                Settings.appliedVisual = sel ? -1 : i;
+                Settings.appliedVisual = on ? -1 : i;
+                clicked = false;
             }
         }
     }
 
-    private void settingsTab(GuiGraphics g, int cx, int cy, int cw) {
-        g.fill(cx, cy, cx + cw, cy + 80, PANEL);
-        g.drawString(font, "Настройки", cx + 10, cy + 8, TEXT, false);
-        g.drawString(font, "Клавиша меню: Right Shift", cx + 10, cy + 28, MUTED, false);
-        g.drawString(font, "FOV, прозрачность и FPS - на вкладке «Главное».", cx + 10, cy + 42, MUTED, false);
+    // ----- вкладка "Настройки" -----
+
+    private void settingsTab(GuiGraphics g) {
+        int x = hx(258), y = hy(100), w = hx(912) - x;
+        card(g, x, y, w, 330, "Интерфейс");
+        int rx = x + 28, rr = x + w - 28;
+
+        text(g, "Цвет темы", rx, y + 90, 1.9f, MUTED);
+        int cxEnd = rr - 60;
+        themeDots(g, cxEnd - 96, cxEnd - 48, cxEnd, y + 90, false);
+
+        text(g, "Запускать при старте", rx, y + 150, 1.9f, MUTED);
+        Settings.autoStart = tgl(g, rr - 43, y + 150 - 11, Settings.autoStart);
+
+        text(g, "Клавиша меню: Right Shift", rx, y + 220, 1.7f, MUTED);
+        text(g, "Настройки сохраняются в config/myvisualizer.properties", rx, y + 250, 1.5f, 0xFF8C8183);
     }
 
-    private void aboutTab(GuiGraphics g, int cx, int cy, int cw) {
-        g.fill(cx, cy, cx + cw, cy + 80, PANEL);
-        g.drawString(font, "my visualizer", cx + 10, cy + 8, TEXT, false);
-        g.drawString(font, "premium edition", cx + 10, cy + 22, MUTED, false);
-        g.drawString(font, "by Влад Легенда", cx + 10, cy + 40, MUTED, false);
+    // ----- вкладка "HUD" -----
+
+    private void hudTab(GuiGraphics g) {
+        int x = hx(258), y = hy(100), w = hx(912) - x;
+        card(g, x, y, w, 250, "HUD");
+        int rx = x + 28, rr = x + w - 28;
+        text(g, "Ватермарка", rx, y + 90, 1.9f, MUTED);
+        Settings.showWatermark = tgl(g, rr - 43, y + 90 - 11, Settings.showWatermark);
+        text(g, "FPS счётчик", rx, y + 150, 1.9f, MUTED);
+        Settings.showFps = tgl(g, rr - 43, y + 150 - 11, Settings.showFps);
+    }
+
+    // ----- вкладка "О программе" -----
+
+    private void aboutTab(GuiGraphics g) {
+        int x = hx(258), y = hy(100), w = hx(912) - x;
+        card(g, x, y, w, 300, "О программе");
+        int rx = x + 28;
+        text(g, "my visualizer", rx, y + 90, 2.4f, TEXT);
+        text(g, "premium edition", rx, y + 122, 1.8f, RED);
+        text(g, "v2.5.0  by myteam", rx, y + 170, 1.8f, MUTED);
+        text(g, "Меню: Right Shift", rx, y + 205, 1.7f, MUTED);
     }
 
     // ----- виджеты -----
 
-    private boolean toggle(GuiGraphics g, int mx, int my, boolean clicked, int x, int y, int w, String label, boolean val) {
-        g.drawString(font, label, x, y + 5, TEXT, false);
-        int tx = x + w - 30, tw = 30, th = 16;
-        boolean hov = in(mx, my, tx, y, tw, th);
-        g.fill(tx, y, tx + tw, y + th, val ? ACCENT : 0xFF3A3050);
-        int kx = val ? tx + tw - th + 2 : tx + 2;
-        g.fill(kx, y + 2, kx + th - 4, y + th - 2, 0xFFFFFFFF);
-        if (clicked && hov && !dropdownOpen) return !val;
+    private void card(GuiGraphics g, int x, int y, int w, int h, String title) {
+        rrect(g, x, y, w, h, 14, 0xFF3A0E14);
+        rrect(g, x + 2, y + 2, w - 4, h - 4, 13, 0xFF0A0506);
+        g.fill(x + 18, y + 22, x + 22, y + 52, 0xFFE0303F);
+        text(g, title, x + 34, y + 37, 2.1f, 0xFFF2E6E8);
+    }
+
+    /** Переключатель по координатам оригинального скриншота. */
+    private boolean tglP(GuiGraphics g, int px, int pyc, boolean val) {
+        return tgl(g, hx(px), hy(pyc) - 11, val);
+    }
+
+    private boolean tgl(GuiGraphics g, int x, int y, boolean val) {
+        int w = 43, h = 22;
+        boolean hov = in(x - 4, y - 4, w + 8, h + 8);
+        if (val) {
+            pill(g, x, y, w, h, 0xFFB5182A);
+            pill(g, x + 2, y + 2, w - 4, h - 4, hov ? 0xFFF0404E : 0xFFE2303F);
+            circle(g, x + w - 11, y + 11, 11, 0x44FF6070);
+            circle(g, x + w - 11, y + 11, 8, 0xFFFFD6D9);
+        } else {
+            pill(g, x, y, w, h, hov ? 0xFF7A1822 : 0xFF5A1018);
+            pill(g, x + 2, y + 2, w - 4, h - 4, 0xFF1A0709);
+            circle(g, x + 11, y + 11, 8, 0xFF8A2A33);
+        }
+        if (clicked && hov) {
+            clicked = false;
+            return !val;
+        }
         return val;
     }
 
-    private int slider(GuiGraphics g, int mx, boolean clicked, boolean down, int id,
-                       int x, int y, int w, int min, int max, int val, String suffix) {
-        int trackW = w - 34;
-        int sy = y;
-        g.fill(x, sy + 3, x + trackW, sy + 6, 0xFF3A3050);
-        int fillW = (int) ((val - min) / (double) (max - min) * trackW);
-        g.fill(x, sy + 3, x + fillW, sy + 6, ACCENT);
-        g.fill(x + fillW - 3, sy, x + fillW + 3, sy + 9, 0xFFB794FF);
-        g.drawString(font, val + suffix, x + trackW + 6, sy, TEXT, false);
+    private int slider(GuiGraphics g, int id, int pyc, int min, int max, int val, String suffix) {
+        int x = hx(718), w = hx(848) - x, cy = hy(pyc);
+        g.fill(x, cy - 2, x + w, cy + 3, 0xFF3A1217);
+        int fw = (int) ((val - min) / (double) (max - min) * w);
+        g.fill(x, cy - 2, x + fw, cy + 3, 0xFFE0303F);
+        circle(g, x + fw, cy, 10, 0x44FF4050);
+        circle(g, x + fw, cy, 7, 0xFFFF5663);
+        circle(g, x + fw, cy, 3, 0xFFFFD0D4);
+        textRight(g, val + suffix, hx(893), cy, 2.0f, RED);
 
-        Minecraft mc = Minecraft.getInstance();
-        double my = mc.mouseHandler.ypos() / mc.getWindow().getGuiScale();
-        if (clicked && in(mx, (int) my, x - 4, sy - 3, trackW + 8, 15) && !dropdownOpen) {
-            dragging = true;
+        if (clicked && in(x - 8, cy - 14, w + 16, 28)) {
             dragSlider = id;
+            clicked = false;
         }
-        if (dragging && dragSlider == id && down) {
-            double p = Math.max(0, Math.min(1, (mx - x) / (double) trackW));
+        if (dragSlider == id && down) {
+            double p = Math.max(0, Math.min(1, (lx - x) / (double) w));
             return (int) Math.round(min + p * (max - min));
         }
         return val;
     }
 
-    private void drawLogo(GuiGraphics g, int x, int y) {
-        int[] hs = {6, 12, 20, 10, 16, 8};
-        for (int i = 0; i < hs.length; i++) {
-            g.fill(x + i * 4, y + 10 - hs[i] / 2, x + i * 4 + 2, y + 10 + hs[i] / 2, 0xFFA78BFA);
+    /** Рисует поле списка; возвращает true, если курсор над ним. */
+    private boolean dropdown(GuiGraphics g, int x, int y, int w, String text, boolean open) {
+        int h = 34;
+        boolean hov = in(x, y, w, h);
+        rrect(g, x, y, w, h, 9, hov || open ? 0xFF7A1822 : 0xFF4A141A);
+        rrect(g, x + 2, y + 2, w - 4, h - 4, 8, 0xFF130708);
+        textFit(g, text, x + 14, y + h / 2, w - 52, 2.0f, TEXT);
+        chevron(g, x + w - 20, y + h / 2, open, RED);
+        return hov;
+    }
+
+    private void chevron(GuiGraphics g, int cx, int cy, boolean up, int color) {
+        for (int i = 0; i < 5; i++) {
+            int yy = up ? cy + 2 - i : cy - 3 + i;
+            g.fill(cx - 6 + i * 2, yy, cx - 4 + i * 2, yy + 2, color);
+            g.fill(cx + 4 - i * 2, yy, cx + 6 - i * 2, yy + 2, color);
         }
+    }
+
+    /** Три кружка выбора цвета темы. home = true: рисуем с контейнером как на референсе. */
+    private void themeDots(GuiGraphics g, int x1, int x2, int x3, int cy, boolean home) {
+        if (home) {
+            int cx0 = hx(717), cw = hx(897) - hx(717), ch = hy(408) - hy(370);
+            int cyy = hy(370);
+            rrect(g, cx0, cyy, cw, ch, 12, 0xFF2A0C10);
+            rrect(g, cx0 + 2, cyy + 2, cw - 4, ch - 4, 11, 0xFF0C0507);
+        }
+        int[] xs = {x1, x2, x3};
+        int[] fill = {0xFFE83040, 0xFF8A1424, 0xFF0A0A0C};
+        for (int i = 0; i < 3; i++) {
+            boolean sel = Settings.theme == i;
+            boolean hov = in(xs[i] - 15, cy - 15, 30, 30);
+            if (sel) circle(g, xs[i], cy, 16, 0xFFF2E6E8);
+            else if (hov) circle(g, xs[i], cy, 15, 0xFF7A1822);
+            if (i == 2) circle(g, xs[i], cy, 13, 0xFFB8AEB0);
+            circle(g, xs[i], cy, i == 2 ? 11 : 13, fill[i]);
+            if (clicked && hov) {
+                Settings.theme = i;
+                clicked = false;
+            }
+        }
+    }
+
+    // ----- примитивы -----
+
+    private void rrect(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
+        r = Math.min(r, Math.min(w, h) / 2);
+        for (int i = 0; i < h; i++) {
+            double d = i < r ? r - i - 0.5 : (i >= h - r ? i - (h - r) + 0.5 : 0);
+            int inset = d > 0 ? (int) Math.round(r - Math.sqrt(Math.max(0, r * r - d * d))) : 0;
+            g.fill(x + inset, y + i, x + w - inset, y + i + 1, color);
+        }
+    }
+
+    private void pill(GuiGraphics g, int x, int y, int w, int h, int color) {
+        rrect(g, x, y, w, h, h / 2, color);
+    }
+
+    private void circle(GuiGraphics g, int cx, int cy, int r, int color) {
+        for (int dy = -r; dy < r; dy++) {
+            double yy = dy + 0.5;
+            int half = (int) Math.round(Math.sqrt(Math.max(0, r * r - yy * yy)));
+            g.fill(cx - half, cy + dy, cx + half, cy + dy + 1, color);
+        }
+    }
+
+    private void text(GuiGraphics g, String s, int x, int cy, float scale, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, cy - 4.5f * scale);
+        g.pose().scale(scale, scale);
+        g.drawString(font, s, 0, 0, color, false);
+        g.pose().popMatrix();
+    }
+
+    private void textRight(GuiGraphics g, String s, int rightX, int cy, float scale, int color) {
+        text(g, s, rightX - Math.round(font.width(s) * scale), cy, scale, color);
+    }
+
+    private void textFit(GuiGraphics g, String s, int x, int cy, int maxW, float maxScale, int color) {
+        float scale = Math.min(maxScale, maxW / (float) Math.max(1, font.width(s)));
+        text(g, s, x, cy, scale, color);
     }
 }
