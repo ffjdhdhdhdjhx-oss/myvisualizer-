@@ -29,7 +29,7 @@ public final class VisualRenderer {
     }
 
     private static double sizeScale() {
-        return 0.5 + 0.5 * Settings.range / 500.0;
+        return 1.0;
     }
 
     public static void render(GuiGraphics g, Minecraft mc) {

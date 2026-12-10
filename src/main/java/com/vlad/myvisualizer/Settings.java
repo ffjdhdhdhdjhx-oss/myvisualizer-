@@ -34,6 +34,10 @@ public final class Settings {
     public static boolean autoStart = false;
     public static boolean showWatermark = true;
     public static boolean showFps = true;
+    public static boolean fullbright = false;
+    public static int uiAlpha = 95;         // прозрачность окна меню 30..100
+    public static int hudAlpha = 100;       // прозрачность HUD 30..100
+    public static int blur = 4;             // размытие фона за меню 0..10
     /** Игроки, Мобы, Предметы, Кристаллы, Трейсеры (только переключатели в меню). */
     public static final boolean[] esp = {true, true, false, false, true};
 
@@ -64,6 +68,10 @@ public final class Settings {
             autoStart = getb(p, "autoStart", false);
             showWatermark = getb(p, "showWatermark", true);
             showFps = getb(p, "showFps", true);
+            fullbright = getb(p, "fullbright", false);
+            uiAlpha = clamp(geti(p, "uiAlpha", 95), 30, 100);
+            hudAlpha = clamp(geti(p, "hudAlpha", 100), 30, 100);
+            blur = clamp(geti(p, "blur", 4), 0, 10);
             for (int i = 0; i < esp.length; i++) esp[i] = getb(p, "esp" + i, esp[i]);
             int applied = clamp(geti(p, "appliedVisual", -1), -1, VISUALS.length - 1);
             appliedVisual = autoStart ? applied : -1;
@@ -86,6 +94,10 @@ public final class Settings {
             p.setProperty("autoStart", String.valueOf(autoStart));
             p.setProperty("showWatermark", String.valueOf(showWatermark));
             p.setProperty("showFps", String.valueOf(showFps));
+            p.setProperty("fullbright", String.valueOf(fullbright));
+            p.setProperty("uiAlpha", String.valueOf(uiAlpha));
+            p.setProperty("hudAlpha", String.valueOf(hudAlpha));
+            p.setProperty("blur", String.valueOf(blur));
             for (int i = 0; i < esp.length; i++) p.setProperty("esp" + i, String.valueOf(esp[i]));
             try (OutputStream out = Files.newOutputStream(file())) { p.store(out, "my visualizer"); }
         } catch (Throwable ignored) {

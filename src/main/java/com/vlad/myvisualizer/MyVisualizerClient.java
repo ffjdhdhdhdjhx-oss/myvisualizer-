@@ -22,12 +22,14 @@ public class MyVisualizerClient implements ClientModInitializer {
                 (graphics, tickCounter) -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc.options.hideGui) return;
+                    Esp.render(graphics, mc, tickCounter);
                     VisualRenderer.render(graphics, mc);
                     Watermark.render(graphics, mc);
                 });
 
         // Right Shift открывает меню
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            Fullbright.tick(mc);
             if (mc.getWindow() == null) return;
             boolean down = GLFW.glfwGetKey(mc.getWindow().handle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
             if (down && !rshiftWasDown && mc.screen == null && mc.level != null) {

@@ -38,6 +38,7 @@ public class VisualizerScreen extends Screen {
     private boolean down = false;
     private int dragSlider = -1;
     private int lx, ly; // курсор в координатах картинки
+    private int origBlur = -1;
 
     public VisualizerScreen() {
         super(Component.literal("my visualizer"));
@@ -49,6 +50,8 @@ public class VisualizerScreen extends Screen {
             if (Math.abs(Settings.FPS_VALUES[i] - lim) < Math.abs(Settings.FPS_VALUES[best] - lim)) best = i;
         }
         Settings.fpsIndex = best;
+        origBlur = mc.options.menuBackgroundBlurriness().get();
+        mc.options.menuBackgroundBlurriness().set(Settings.blur);
     }
 
     @Override
@@ -60,6 +63,15 @@ public class VisualizerScreen extends Screen {
     public void onClose() {
         Settings.save();
         super.onClose();
+    }
+
+    @Override
+    public void removed() {
+        if (origBlur >= 0) {
+            Minecraft.getInstance().options.menuBackgroundBlurriness().set(origBlur);
+            origBlur = -1;
+        }
+        super.removed();
     }
 
     // ----- перевод координат оригинального скриншота в координаты картинки -----
@@ -94,7 +106,8 @@ public class VisualizerScreen extends Screen {
         prevDown = down;
         if (released) dragSlider = -1;
 
-        g.fill(0, 0, this.width, this.height, 0x77000000); // затемнение мира
+        if (Settings.blur > 0) this.renderBlurredBackground(g);
+        g.fill(0, 0, this.width, this.height, 0x55000000); // затемнение мира
 
         boolean closeRequested = false;
 
@@ -102,7 +115,8 @@ public class VisualizerScreen extends Screen {
         g.pose().translate(ox, oy);
         g.pose().scale(s, s);
 
-        g.blit(RenderPipelines.GUI_TEXTURED, tab == 0 ? HOME : SHELL, 0, 0, 0f, 0f, PW, PH, PW, PH, PW, PH);
+        int plateColor = ((Settings.uiAlpha * 255 / 100) << 24) | 0xFFFFFF;
+        g.blit(RenderPipelines.GUI_TEXTURED, tab == 0 ? HOME : SHELL, 0, 0, 0f, 0f, PW, PH, PW, PH, PW, PH, plateColor);
 
         // кнопки свернуть / закрыть
         int b1x = hx(817), b1w = hx(861) - hx(817), b2x = hx(872), b2w = hx(915) - hx(872);
@@ -256,14 +270,20 @@ public class VisualizerScreen extends Screen {
                 clicked = false;
             }
         }
+
+        int wy2 = y + 70 + Settings.VISUALS.length * rowH + 26;
+        card(g, x, wy2, w, 130, "Мир");
+        text(g, "Fullbright (максимальная яркость)", x + 28, wy2 + 92, 1.9f, MUTED);
+        Settings.fullbright = tgl(g, x + w - 28 - 43, wy2 + 92 - 11, Settings.fullbright);
     }
 
     // ----- вкладка "Настройки" -----
 
     private void settingsTab(GuiGraphics g) {
         int x = hx(258), y = hy(100), w = hx(912) - x;
-        card(g, x, y, w, 330, "Интерфейс");
+        card(g, x, y, w, 470, "Интерфейс");
         int rx = x + 28, rr = x + w - 28;
+        int sx = x + w / 2 - 30, sw = rr - 70 - sx;
 
         text(g, "Цвет темы", rx, y + 90, 1.9f, MUTED);
         int cxEnd = rr - 60;
@@ -272,8 +292,19 @@ public class VisualizerScreen extends Screen {
         text(g, "Запускать при старте", rx, y + 150, 1.9f, MUTED);
         Settings.autoStart = tgl(g, rr - 43, y + 150 - 11, Settings.autoStart);
 
-        text(g, "Клавиша меню: Right Shift", rx, y + 220, 1.7f, MUTED);
-        text(g, "Настройки сохраняются в config/myvisualizer.properties", rx, y + 250, 1.5f, 0xFF8C8183);
+        text(g, "Прозрачность окна", rx, y + 210, 1.9f, MUTED);
+        Settings.uiAlpha = sliderAt(g, 3, sx, sw, y + 210, rr, 30, 100, Settings.uiAlpha, "%");
+
+        text(g, "Размытие фона", rx, y + 270, 1.9f, MUTED);
+        int oldBlur = Settings.blur;
+        Settings.blur = sliderAt(g, 4, sx, sw, y + 270, rr, 0, 10, Settings.blur, "");
+        if (Settings.blur != oldBlur) Minecraft.getInstance().options.menuBackgroundBlurriness().set(Settings.blur);
+
+        text(g, "Прозрачность HUD", rx, y + 330, 1.9f, MUTED);
+        Settings.hudAlpha = sliderAt(g, 5, sx, sw, y + 330, rr, 30, 100, Settings.hudAlpha, "%");
+
+        text(g, "Клавиша меню: Right Shift", rx, y + 400, 1.7f, MUTED);
+        text(g, "Настройки сохраняются в config/myvisualizer.properties", rx, y + 430, 1.5f, 0xFF8C8183);
     }
 
     // ----- вкладка "HUD" -----
@@ -335,14 +366,19 @@ public class VisualizerScreen extends Screen {
     }
 
     private int slider(GuiGraphics g, int id, int pyc, int min, int max, int val, String suffix) {
-        int x = hx(718), w = hx(848) - x, cy = hy(pyc);
+        int x = hx(718);
+        return sliderAt(g, id, x, hx(848) - x, hy(pyc), hx(893), min, max, val, suffix);
+    }
+
+    private int sliderAt(GuiGraphics g, int id, int x, int w, int cy, int valueRight,
+                         int min, int max, int val, String suffix) {
         g.fill(x, cy - 2, x + w, cy + 3, 0xFF3A1217);
         int fw = (int) ((val - min) / (double) (max - min) * w);
         g.fill(x, cy - 2, x + fw, cy + 3, 0xFFE0303F);
         circle(g, x + fw, cy, 10, 0x44FF4050);
         circle(g, x + fw, cy, 7, 0xFFFF5663);
         circle(g, x + fw, cy, 3, 0xFFFFD0D4);
-        textRight(g, val + suffix, hx(893), cy, 2.0f, RED);
+        textRight(g, val + suffix, valueRight, cy, 2.0f, RED);
 
         if (clicked && in(x - 8, cy - 14, w + 16, 28)) {
             dragSlider = id;
