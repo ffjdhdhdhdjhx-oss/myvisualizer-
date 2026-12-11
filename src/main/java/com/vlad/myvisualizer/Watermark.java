@@ -8,7 +8,7 @@ import net.minecraft.resources.Identifier;
 /**
  * Ватермарка не в стиле Minecraft: стеклянная плашка со скруглением, свечением,
  * логотипом из меню и своим шрифтом для FPS (всё - картинки, не шрифт игры).
- * Рисуется в "четвертинках" единицы GUI для плавных углов.
+ * Рисуется по центру сверху, в мелких единицах для плавных углов.
  */
 public final class Watermark {
     private static final Identifier LOGO = Identifier.fromNamespaceAndPath("myvisualizer", "textures/gui/logo.png");
@@ -31,8 +31,10 @@ public final class Watermark {
         int white = ((int) (255 * k) << 24) | 0xFFFFFF;
 
         g.pose().pushMatrix();
-        g.pose().translate(6, 6);
-        g.pose().scale(0.25f, 0.25f);
+        final float unit = 0.2f; // размер ватермарки (1 ед. = 0.2 GUI)
+        float gx = (mc.getWindow().getGuiScaledWidth() - w * unit) / 2f; // по центру сверху
+        g.pose().translate(gx, 4);
+        g.pose().scale(unit, unit);
 
         // мягкое свечение
         Gfx.rrect(g, -8, -8, w + 16, h + 16, 30, Gfx.alpha(0x14000000 | rgb, k));

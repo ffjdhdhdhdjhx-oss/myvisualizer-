@@ -17,7 +17,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public class VisualizerScreen extends Screen {
     private static final int PW = 900, PH = 610;
-    private static final float BASE_W = 300f; // ширина окна в единицах GUI (чуть меньше оригинала)
+    private static final float BASE_W = 235f; // ширина окна в единицах GUI (чуть меньше оригинала)
 
     private static final Identifier HOME = Identifier.fromNamespaceAndPath("myvisualizer", "textures/gui/plate_home.png");
     private static final Identifier SHELL = Identifier.fromNamespaceAndPath("myvisualizer", "textures/gui/plate_shell.png");
