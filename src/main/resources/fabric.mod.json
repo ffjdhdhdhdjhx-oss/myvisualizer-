@@ -3,17 +3,24 @@
   "id": "myvisualizer",
   "version": "${version}",
   "name": "Leby visuals",
-  "description": "Leby visuals premium edition: watermark + GUI menu. Open with Right Shift.",
-  "authors": ["Влад Легенда"],
+  "description": "Leby visuals premium edition: watermark, GUI menu, ESP outline, fullbright. Open with Right Shift.",
+  "authors": [
+    "Влад Легенда"
+  ],
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "client": ["com.vlad.myvisualizer.MyVisualizerClient"]
+    "client": [
+      "com.vlad.myvisualizer.MyVisualizerClient"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "~1.21.11",
     "java": ">=21",
     "fabric-api": "*"
-  }
+  },
+  "mixins": [
+    "myvisualizer.mixins.json"
+  ]
 }

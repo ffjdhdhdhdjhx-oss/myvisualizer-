@@ -19,6 +19,44 @@ import net.minecraft.world.phys.Vec3;
 public final class Esp {
     private Esp() {}
 
+    private static final int[][] PALETTE = {
+            {0xFF2A3A, 0xFF8A3A, 0xFF3A9A},   // красная тема: красный -> оранжевый -> розовый
+            {0xB3122A, 0xFF2A3A, 0x9A2AC8},   // тёмно-красная: бордовый -> красный -> фиолетовый
+            {0xFFFFFF, 0x9AD0FF, 0xC8A0FF}    // светлая: белый -> голубой -> сиреневый
+    };
+
+    /** Цвет градиента (RGB) по фазе; фаза зациклена. */
+    public static int gradient(double phase) {
+        int[] p = PALETTE[Math.max(0, Math.min(PALETTE.length - 1, Settings.theme))];
+        phase = phase - Math.floor(phase);
+        double x = phase * 3.0;
+        int i = (int) x;
+        double f = x - i;
+        int c0 = p[i % 3], c1 = p[(i + 1) % 3];
+        int r = (int) (((c0 >> 16) & 255) * (1 - f) + ((c1 >> 16) & 255) * f);
+        int g = (int) (((c0 >> 8) & 255) * (1 - f) + ((c1 >> 8) & 255) * f);
+        int b = (int) ((c0 & 255) * (1 - f) + (c1 & 255) * f);
+        return (r << 16) | (g << 8) | b;
+    }
+
+    private static double time() {
+        return (System.currentTimeMillis() % 1_000_000L) / 1000.0;
+    }
+
+    /** Нужна ли этой сущности обводка ESP (вызывается из миксинов). */
+    public static boolean wants(Entity e) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || e == mc.player) return false;
+        if (classify(e, mc) < 0) return false;
+        double r = Settings.range;
+        return e.distanceToSqr(mc.player) <= r * r;
+    }
+
+    /** Цвет обводки: плавно переливается, у каждой сущности свой сдвиг фазы. */
+    public static int outlineColor(Entity e) {
+        return 0xFF000000 | gradient(time() * 0.45 + e.getId() * 0.071);
+    }
+
     private static int classify(Entity e, Minecraft mc) {
         if (e == mc.player) return -1;
         if (e instanceof Player) return Settings.esp[0] ? 0 : -1;
@@ -114,12 +152,18 @@ public final class Esp {
             int rgb = rgbFor(type);
             int col = (a << 24) | rgb;
 
-            // рамка + лёгкая заливка
-            g.fill(x0, y0, x1, y1, ((a / 9) << 24) | rgb);
-            g.fill(x0, y0, x1, y0 + th, col);
-            g.fill(x0, y1 - th, x1, y1, col);
-            g.fill(x0, y0, x0 + th, y1, col);
-            g.fill(x1 - th, y0, x1, y1, col);
+            // градиентная заливка внутри (переливается), если включено "Свечение"
+            if (Settings.glow && type <= 1) {
+                int fx0 = x0 + (x1 - x0) / 8, fx1 = x1 - (x1 - x0) / 8;
+                int rows = Math.max(1, Math.min(28, (y1 - y0) / 3));
+                double t = time();
+                for (int r = 0; r < rows; r++) {
+                    int ry0 = y0 + (y1 - y0) * r / rows, ry1 = y0 + (y1 - y0) * (r + 1) / rows;
+                    int gc = gradient(t * 0.35 + r * 0.9 / rows + e.getId() * 0.05);
+                    int ga = Math.max(10, a * 70 / 255);
+                    g.fill(fx0, ry0, fx1, ry1, (ga << 24) | gc);
+                }
+            }
 
             // полоска здоровья
             if (e instanceof LivingEntity le && type <= 1) {
