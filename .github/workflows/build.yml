@@ -30,6 +30,17 @@ jobs:
           MSG=$(cut -c1-300 errs.txt | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
           echo "::error title=Gradle build failed::$MSG"
           exit 1
+      - name: Debug mixin targets
+        continue-on-error: true
+        run: |
+          J=$(find ~/.gradle/caches/fabric-loom -name 'minecraft-*.jar' ! -name '*sources*' | head -5 | tr '\n' ' ')
+          OUT="jars: $J"
+          for j in $J; do
+            M=$(javap -p -cp $j net.minecraft.client.Minecraft 2>/dev/null | grep -iE 'Glowing|OutlineColor' | tr -s ' ' | head -5)
+            E=$(javap -p -cp $j net.minecraft.world.entity.Entity 2>/dev/null | grep -iE 'getTeamColor|isCurrentlyGlowing' | tr -s ' ' | head -5)
+            [ -n "$M$E" ] && OUT="$OUT | MC: $M | ENT: $E"
+          done
+          echo "::notice title=mixin-check::$(echo "$OUT" | tr '\n' ' ' | cut -c1-1500)"
       - uses: actions/upload-artifact@v4
         with:
           name: myvisualizer-jar
