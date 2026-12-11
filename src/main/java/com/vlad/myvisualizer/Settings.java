@@ -99,7 +99,7 @@ public final class Settings {
             p.setProperty("hudAlpha", String.valueOf(hudAlpha));
             p.setProperty("blur", String.valueOf(blur));
             for (int i = 0; i < esp.length; i++) p.setProperty("esp" + i, String.valueOf(esp[i]));
-            try (OutputStream out = Files.newOutputStream(file())) { p.store(out, "my visualizer"); }
+            try (OutputStream out = Files.newOutputStream(file())) { p.store(out, "Leby visuals"); }
         } catch (Throwable ignored) {
         }
     }

@@ -41,7 +41,7 @@ public class VisualizerScreen extends Screen {
     private int origBlur = -1;
 
     public VisualizerScreen() {
-        super(Component.literal("my visualizer"));
+        super(Component.literal("Leby visuals"));
         Minecraft mc = Minecraft.getInstance();
         Settings.fov = mc.options.fov().get();
         int lim = mc.options.framerateLimit().get();
@@ -325,7 +325,7 @@ public class VisualizerScreen extends Screen {
         int x = hx(258), y = hy(100), w = hx(912) - x;
         card(g, x, y, w, 300, "О программе");
         int rx = x + 28;
-        text(g, "my visualizer", rx, y + 90, 2.4f, TEXT);
+        text(g, "Leby visuals", rx, y + 90, 2.4f, TEXT);
         text(g, "premium edition", rx, y + 122, 1.8f, RED);
         text(g, "v2.5.0  by myteam", rx, y + 170, 1.8f, MUTED);
         text(g, "Меню: Right Shift", rx, y + 205, 1.7f, MUTED);

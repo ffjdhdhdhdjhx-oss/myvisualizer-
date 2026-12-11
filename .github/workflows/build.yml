@@ -39,4 +39,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           JAR=$(ls build/libs/*.jar | grep -v -e sources -e dev | head -n 1)
-          gh release create "v1.0.${{ github.run_number }}" "$JAR" --title "myvisualizer v1.0.${{ github.run_number }}" --notes "Fabric mod for Minecraft 1.21.11. Open menu with Right Shift."
+          gh release create "v1.0.${{ github.run_number }}" "$JAR" --title "Leby visuals v1.0.${{ github.run_number }}" --notes "Fabric mod for Minecraft 1.21.11. Open menu with Right Shift."
